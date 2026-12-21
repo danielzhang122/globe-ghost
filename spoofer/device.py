@@ -103,6 +103,10 @@ class ProcessManager:
         self.log_queue = log_queue
         self.active = None  # the long-running session process (set / live play)
         self.lock = threading.Lock()
+        # Stopping the old session takes seconds. session_lock makes starts take turns, and generation
+        # drops a start that a newer Set or a Clear has overtaken meanwhile.
+        self.session_lock = threading.Lock()
+        self.generation = 0
 
     def log(self, text, tag="info"):
         self.log_queue.put((text, tag))
@@ -155,20 +159,35 @@ class ProcessManager:
         replaces the active session and is kept alive until stopped, because the DVT session must
         stay open for the simulated location to persist."""
 
-        def worker():
+        if persistent:
+            self.generation += 1
+        generation = self.generation
+
+        def start():
             if persistent:
                 self.stop_active()
+                if generation != self.generation:
+                    return None
+            proc = self._spawn(args)
+            if persistent:
+                with self.lock:
+                    self.active = proc
+            return proc
+
+        def worker():
             try:
-                proc = self._spawn(args)
+                if persistent:
+                    with self.session_lock:
+                        proc = start()
+                else:
+                    proc = start()
             except (OSError, ValueError) as exc:
                 self.log(f"[{label}] failed to start: {exc}", "err")
                 if on_exit:
                     on_exit(-1)
                 return
-            if persistent:
-                with self.lock:
-                    self.active = proc
-            self._watch(proc, label, on_exit, line_cb)
+            if proc:
+                self._watch(proc, label, on_exit, line_cb)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -195,8 +214,11 @@ class ProcessManager:
                 proc.kill()
 
     def stop_active_async(self, then=None):
+        self.generation += 1  # also cancels a session that is still starting
+
         def worker():
-            self.stop_active()
+            with self.session_lock:
+                self.stop_active()
             if then:
                 then()
 

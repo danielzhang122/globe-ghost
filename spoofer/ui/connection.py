@@ -48,7 +48,7 @@ class ConnectionMixin:
     def _conn_args(self):
         udid = self.udid_var.get().strip()
         if self.tunnel_var.get():
-            # `--tunnel ""` picks the first device registered with tunneld.
+            # `--tunnel ""` uses the only tunnel tunneld has; with several it fails and asks for a UDID.
             return ["--tunnel", udid]
         return ["--udid", udid] if udid else []
 
@@ -67,6 +67,7 @@ class ConnectionMixin:
                 del self.roam_track[self.roam_done:]
                 self.roam_track.append((lat, lon))
                 self.roam_marks, self.roam_plan, self.roam_on_finish, self.roam_lap = {}, None, None, None
+                self.roam_paused = False
             self._clear_route_drawing()
             self._log(f"Moved to {lat:.6f}, {lon:.6f} (live)")
             return

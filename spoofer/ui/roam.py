@@ -199,6 +199,10 @@ class RoamMixin:
     def _live_line(self, line):
         """Reader-thread hook for the live helper's output."""
         if LIVE_READY in line:
+            # A new connection holds nothing yet: send the current point again, or a route that is
+            # finished or stopped would be left on real GPS after a reconnect.
+            with self.roam_lock:
+                self.roam_done = max(self.roam_done - 1, 0)
             self.live_ready.set()
             return False
         return True
@@ -264,6 +268,7 @@ class RoamMixin:
             # Drop the rest of the route; the live session keeps holding the current point (no gap).
             del self.roam_track[max(self.roam_done, 1):]
             self.roam_marks, self.roam_plan, self.roam_on_finish, self.roam_lap = {}, None, None, None
+            self.roam_paused = False  # a re-plan may be in flight; its result is now ignored
         pos = self._roam_position()
         self._fill_coords("Roam stop", *pos)
         self._draw_route(self.roam_track, fit=False)
@@ -304,10 +309,16 @@ class RoamMixin:
         loop, roads, profile = self.roam_loop_var.get() and len(wps) >= 2, self.roam_roads_var.get(), self._roam_profile()
         self.roam_paused = True  # hold still for the second or so it takes to re-route
         pos = self._roam_position()
+        self._edit_seq += 1
+        seq = self._edit_seq
+
+        def current():  # false once a newer edit, Stop, Set location or a new run has taken over
+            return seq == self._edit_seq and plan is self.roam_plan and self.roam_sid == self.session_id
+
         self.run_in_background(
             lambda: build_roam_track(pos, remaining, wps, loop, profile, roads, kmh, self._log),
-            lambda res: self._splice_route(*res, len(remaining), kmh),
-            lambda msg: self._plan_failed("Live update", f"{msg}\n\nKept the current route."))
+            lambda res: current() and self._splice_route(*res, len(remaining), kmh),
+            lambda msg: current() and self._plan_failed("Live update", f"{msg}\n\nKept the current route."))
 
     def _splice_route(self, track, ends, lap, n_remaining, kmh):
         """Replace everything after the current point with the re-planned track."""

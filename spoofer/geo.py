@@ -16,6 +16,11 @@ def path_length_m(points):
     return sum(haversine_m(a, b) for a, b in zip(points, points[1:]))
 
 
+def wrap_lon(lon):
+    """Bring a longitude (or a difference of two) back within ±180."""
+    return lon - math.copysign(360, lon) if abs(lon) > 180 else lon
+
+
 def densify(path, step_m):
     """Resample a polyline into points step_m apart, i.e. one point per tick at constant speed."""
     out = [path[0]]
@@ -27,7 +32,8 @@ def densify(path, step_m):
         pos = step_m - carry  # where along this segment the next point falls
         while pos <= seg:
             t = pos / seg
-            out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+            # wrap_lon: go the short way across the antimeridian, not all the way round the world
+            out.append((a[0] + (b[0] - a[0]) * t, wrap_lon(a[1] + wrap_lon(b[1] - a[1]) * t)))
             pos += step_m
         carry = seg - (pos - step_m)
     # Always finish exactly on the destination: snap a near-miss, otherwise add a final short step.
@@ -44,7 +50,7 @@ def random_point_near(center, radius_m):
     theta = random.uniform(0, 2 * math.pi)
     dlat = r * math.cos(theta) / 111_320
     dlon = r * math.sin(theta) / (111_320 * max(math.cos(math.radians(center[0])), 1e-6))
-    return center[0] + dlat, center[1] + dlon
+    return center[0] + dlat, wrap_lon(center[1] + dlon)
 
 
 def destination_point(origin, bearing_deg, dist_m):

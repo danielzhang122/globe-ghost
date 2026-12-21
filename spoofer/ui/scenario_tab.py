@@ -38,9 +38,9 @@ class ScenarioMixin:
         if not path:
             return
         try:
-            with open(path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8-sig") as f:  # -sig: Notepad may add a BOM
                 text = f.read()
-        except OSError as exc:
+        except (OSError, ValueError) as exc:  # ValueError: not a text file
             messagebox.showerror("Scenario", str(exc))
             return
         self.sc_text.delete("1.0", "end")

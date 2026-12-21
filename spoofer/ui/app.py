@@ -103,6 +103,7 @@ class App(ConnectionMixin, PlacesMixin, RoamMixin, ScenarioMixin, GeofenceMixin,
         self.roam_lock = threading.Lock()
         self.live_ready = threading.Event()  # set once the live helper has connected
         self._edit_job = None
+        self._edit_seq = 0  # only the newest live re-plan is applied
         self.planning_buttons = []  # disabled while a route is being planned
 
         # Scenario / geofence
@@ -211,8 +212,12 @@ class App(ConnectionMixin, PlacesMixin, RoamMixin, ScenarioMixin, GeofenceMixin,
             filetypes=[("Log files", "*.log"), ("Text files", "*.txt")],
         )
         if path:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(self.log_box.get("1.0", "end"))
+            try:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(self.log_box.get("1.0", "end"))
+            except OSError as exc:
+                messagebox.showerror("Save log", str(exc))
+                return
             self._log(f"Log saved to {path}", "ok")
 
     # ---------- loops ----------
